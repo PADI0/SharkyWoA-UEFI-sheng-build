@@ -1648,6 +1648,15 @@ Boot (
       if (Attempt == 0) { Status = EFI_LOAD_ERROR; goto Fail; }
       CpuDeadLoop ();
     }
+    {
+      UINTN       FinalKey = 0;
+      UINTN       FinalSize = Capacity;
+      EFI_STATUS  FinalStatus = gBS->GetMemoryMap (&FinalSize, Map, &FinalKey, &Stride, &Version);
+      if (!EFI_ERROR (FinalStatus)) {
+        MapSize = FinalSize;
+        Key = FinalKey;
+      }
+    }
     Status = gBS->ExitBootServices (mImage, Key);
     if (!EFI_ERROR (Status)) {
       if (Excluded == NULL) {
