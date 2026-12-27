@@ -1641,6 +1641,36 @@ Boot (
       DarwinMark (Video, 6, 0xFF00FF00);
       CpuDeadLoop ();
     }
+    {
+      UINTN  ProbeKey = 0;
+      UINTN  ProbeSize = Capacity;
+      EFI_STATUS  ProbeStatus = gBS->GetMemoryMap (&ProbeSize, Map, &ProbeKey, &Stride, &Version);
+      UINTN  RtCount = 0;
+      UINTN  RtMisaligned = 0;
+      UINT64  BadAddr = 0;
+      UINT64  BadSize = 0;
+      UINTN  BadType = 0;
+      Print (L"DARWINBOOT: probe A key=0x%lx rekey=0x%lx status=%r gran=0x%lx\n",
+             (UINT64)Key, (UINT64)ProbeKey, ProbeStatus, (UINT64)RUNTIME_PAGE_ALLOCATION_GRANULARITY);
+      if (!EFI_ERROR (ProbeStatus)) {
+        MapSize = ProbeSize;
+        Key = ProbeKey;
+        for (Offset = 0; Offset + Stride <= MapSize; Offset += Stride) {
+          CONST EFI_MEMORY_DESCRIPTOR  *Desc = (CONST EFI_MEMORY_DESCRIPTOR *)((CONST UINT8 *)Map + Offset);
+          if ((Desc->Type == EfiRuntimeServicesCode) || (Desc->Type == EfiRuntimeServicesData)) {
+            UINT64  Rs = Desc->PhysicalStart;
+            UINT64  Re = Rs + Desc->NumberOfPages * EFI_PAGE_SIZE;
+            RtCount++;
+            if ((Rs & (RUNTIME_PAGE_ALLOCATION_GRANULARITY - 1)) != 0 || (Re & (RUNTIME_PAGE_ALLOCATION_GRANULARITY - 1)) != 0) {
+              if (RtMisaligned == 0) { BadAddr = Rs; BadSize = Re - Rs; BadType = Desc->Type; }
+              RtMisaligned++;
+            }
+          }
+        }
+        Print (L"DARWINBOOT: runtime entries=%lu misaligned=%lu first=0x%lx+0x%lx type=%lu\n",
+               (UINT64)RtCount, (UINT64)RtMisaligned, BadAddr, BadSize, (UINT64)BadType);
+      }
+    }
     // No boot service runs between this map and ExitBootServices, so the records and the tables describe the
     // memory XNU gets and the free memory outside it.
     if (InputsOffset != MAX_UINTN) {
@@ -1684,7 +1714,18 @@ Boot (
       DarwinMark (Video, 3, 0xFFFF00FF);
       CpuDeadLoop ();
     }
-    Print (L"DARWINBOOT: window described, calling ExitBootServices\n");
+    Print (L"DARWINBOOT: window described, previous key=0x%lx, re-getting map then EBS\n", (UINT64)Key);
+    {
+      UINTN  LastKey = 0;
+      UINTN  LastSize = Capacity;
+      EFI_STATUS  LastStatus = gBS->GetMemoryMap (&LastSize, Map, &LastKey, &Stride, &Version);
+      MapSize = LastSize;
+      if (EFI_ERROR (LastStatus)) {
+        Print (L"DARWINBOOT: probe C re-get failed %r\n", LastStatus);
+      } else {
+        Key = LastKey;
+      }
+    }
     Status = gBS->ExitBootServices (mImage, Key);
     if (!EFI_ERROR (Status)) {
       DarwinMark (Video, 0, 0xFF0000FF);
